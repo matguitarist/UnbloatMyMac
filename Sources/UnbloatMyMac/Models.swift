@@ -1,4 +1,5 @@
 import AppKit
+import AppShellUpdates
 import Foundation
 import UnbloatMyMacKit
 
@@ -138,8 +139,8 @@ final class AppModel {
         didSet { if language != oldValue { language.apply() } }
     }
     /// Sparkle's setting, mirrored so Settings and Restore Settings redraw it.
-    var checksForUpdates: Bool = Updater.shared.automaticallyChecks {
-        didSet { if Updater.shared.isAvailable { Updater.shared.automaticallyChecks = checksForUpdates } }
+    var checksForUpdates: Bool = AppUpdater.shared.automaticallyChecks {
+        didSet { if AppUpdater.shared.isAvailable { AppUpdater.shared.automaticallyChecks = checksForUpdates } }
     }
     /// The login agent that tells when macOS put back tweaks.
     private(set) var revertWatch = RevertWatch.status
@@ -521,7 +522,7 @@ final class AppModel {
     var preferences: AppPreferences {
         AppPreferences(showAdvanced: showAdvanced, restartApps: restartApps, accent: ThemeStore.shared.themeID,
                        language: language.code ?? "system",
-                       checksForUpdates: Updater.shared.isAvailable ? checksForUpdates : nil)
+                       checksForUpdates: AppUpdater.shared.isAvailable ? checksForUpdates : nil)
     }
 
     /// Sets what the backup has and leaves the rest. Returns true when the language changed (it needs a restart).
@@ -530,7 +531,7 @@ final class AppModel {
         if let value = preferences.showAdvanced { showAdvanced = value }
         if let value = preferences.restartApps { restartApps = value }
         if let id = preferences.accent, Theme.all.contains(where: { $0.id == id }) { ThemeStore.shared.themeID = id }
-        if let value = preferences.checksForUpdates, Updater.shared.isAvailable { checksForUpdates = value }
+        if let value = preferences.checksForUpdates, AppUpdater.shared.isAvailable { checksForUpdates = value }
         guard let code = preferences.language else { return false }
         let restored = code == "system" ? AppLanguage.system : AppLanguage(code: code)
         guard restored == .system || AppLanguage.available.contains(restored), restored != language else { return false }

@@ -1,4 +1,5 @@
 import AppKit
+import AppShellUpdates
 import SwiftUI
 
 // The Help window (Help > UnbloatMyMac Help): short, task-based topics. Every

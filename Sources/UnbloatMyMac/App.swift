@@ -1,4 +1,5 @@
 import AppKit
+import AppShellUpdates
 import AppTestKit
 import SwiftUI
 import UnbloatMyMacKit
@@ -33,7 +34,7 @@ struct UnbloatMyMacApp: App {
             ToolbarCommands()
             CommandGroup(replacing: .newItem) {}
             StandardCommands(app: "UnbloatMyMac", repository: "matguitarist/UnbloatMyMac",
-                             updates: AppUpdates(isAvailable: Updater.shared.isAvailable) { Updater.shared.checkForUpdates() },
+                             updates: AppUpdates(isAvailable: AppUpdater.shared.isAvailable) { AppUpdater.shared.checkForUpdates() },
                              help: .window(HelpView.windowID),
                              log: .page { model.sidebar = .log }, logShortcut: KeyboardShortcut("l"))
             PageCommands(pages: SidebarItem.allCases, title: \.title) { model.sidebar = $0 }
@@ -143,7 +144,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Started from a terminal, the process is not a foreground app yet.
         NSApp.setActivationPolicy(.regular)
         NSApp.activate()
-        _ = Updater.shared
+        _ = AppUpdater.shared
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }

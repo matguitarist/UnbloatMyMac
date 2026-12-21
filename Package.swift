@@ -6,7 +6,7 @@ let package = Package(
     platforms: [.macOS(.v26)],
     dependencies: [
         // Sparkle updates, the language picker and window behavior, shared by my Mac apps. Brings Sparkle.
-        .package(url: "https://github.com/matguitarist/AppShellKit", from: "0.4.0"),
+        .package(url: "https://github.com/matguitarist/AppShellKit", from: "0.4.1"),
         // The Activity Log's viewer, shared by my Mac apps.
         .package(url: "https://github.com/matguitarist/LogKit", from: "0.7.0"),
         // The self-test's and snapshots' plumbing, shared by my Mac apps.

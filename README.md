@@ -1,12 +1,14 @@
-<img src="docs/screenshots/icon.png" width="420" alt="UnbloatMyMac icon in its default, dark, tinted, and clear looks">
+<img src="docs/screenshots/icon.webp" width="420" alt="UnbloatMyMac icon in its default, dark, tinted, and clear looks">
 
 # UnbloatMyMac
+
+> [Version française](README.fr.md)
 
 A native Mac app that turns off what you don't use: Apple Intelligence, telemetry, slow animations, pop-ups, and background updaters. It can also make your Mac behave more like a Windows PC.
 
 Every tweak is optional, shown to you before it applies, and can be undone.
 
-![Overview](docs/screenshots/overview.png)
+![Overview](docs/screenshots/overview.webp)
 
 ## What it can change
 
@@ -39,8 +41,8 @@ The **Background Items** page stops third-party updaters and helpers. **Storage*
 Presets: **Recommended**, **Maximum Privacy**, **Performance Boost**, and **Windows Mode**.
 
 <p>
-  <img src="docs/screenshots/intelligence.png" width="49%" alt="Apple Intelligence page">
-  <img src="docs/screenshots/review.png" width="49%" alt="Review sheet">
+  <img src="docs/screenshots/intelligence.webp" width="49%" alt="Apple Intelligence page">
+  <img src="docs/screenshots/review.webp" width="49%" alt="Review sheet">
 </p>
 
 ## How changes work

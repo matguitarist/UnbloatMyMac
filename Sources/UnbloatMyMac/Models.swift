@@ -3,80 +3,19 @@ import AppShellUpdates
 import Foundation
 import UnbloatMyMacKit
 
-/// The sidebar pages. Snapshot mode walks through every case.
-enum SidebarItem: Hashable, Identifiable {
-    case overview
-    case category(TweakCategory)
-    case background, storage, apps, history, log
-
-    /// The Tools section of the sidebar, in order.
-    static let tools: [SidebarItem] = [.background, .storage, .apps, .history, .log]
-
-    static var allCases: [SidebarItem] {
-        [.overview] + TweakCategory.allCases.map { .category($0) } + tools
-    }
-
-    var id: String { rawValue }
-
-    var rawValue: String {
-        switch self {
-        case .overview: "overview"
-        case .category(let category): category.rawValue
-        case .background: "background"
-        case .storage: "storage"
-        case .apps: "apps"
-        case .history: "history"
-        case .log: "log"
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .overview: String(localized: "Overview")
-        case .category(let category): category.title
-        case .background: String(localized: "Background Items")
-        case .storage: String(localized: "Storage")
-        case .apps: String(localized: "Recommended Apps")
-        case .history: String(localized: "History")
-        case .log: String(localized: "Activity Log")
-        }
-    }
-
-    var symbol: String {
-        switch self {
-        case .overview: "sparkles"
-        case .category(let category): category.symbol
-        case .background: "gearshape.2"
-        case .storage: "internaldrive"
-        case .apps: "shippingbox"
-        case .history: "clock.arrow.circlepath"
-        case .log: "list.bullet.rectangle"
-        }
-    }
-}
-
-/// A batch of Homebrew installs or updates: "Installing 3 of 8: Mole".
-struct AppProgress: Equatable {
-    enum Kind { case install, update }
-    let kind: Kind
-    let done: Int
-    let total: Int
-    let current: String
-
-    var text: String {
-        switch kind {
-        case .install: String(localized: "Installing \(done + 1) of \(total): \(current)…")
-        case .update: String(localized: "Updating \(done + 1) of \(total): \(current)…")
-        }
-    }
-}
-
 /// App-wide state that menus, toolbars, and views share.
 @Observable
 final class AppModel {
     let engine: Engine
     let installer: AppInstaller
-    var sidebar: SidebarItem? = .overview
+    /// Picking a page closes the search, so the page shows.
+    var sidebar: SidebarItem? = .overview {
+        didSet { search = "" }
+    }
+    /// What the sidebar's search field holds. The search page shows while it has a word.
+    var search = ""
+    /// Goes up each time the menu asks for the search field.
+    private(set) var searchRequests = 0
 
     /// What the Mac looks like now, by tweak id.
     private(set) var statuses: [String: TweakStatus] = [:]
@@ -230,7 +169,11 @@ final class AppModel {
 
     /// Advanced tweaks stay hidden unless Settings says to show them, or they are on or staged.
     func visibleTweaks(in category: TweakCategory) -> [Tweak] {
-        tweaks(in: category).filter { showAdvanced || $0.risk < .advanced || isApplied($0) || staged[$0.id] != nil }
+        tweaks(in: category).filter(isVisible)
+    }
+
+    private func isVisible(_ tweak: Tweak) -> Bool {
+        showAdvanced || tweak.risk < .advanced || isApplied(tweak) || staged[tweak.id] != nil
     }
 
     func status(_ tweak: Tweak) -> TweakStatus { statuses[tweak.id] ?? .off }
@@ -259,6 +202,34 @@ final class AppModel {
     func pendingCount(in category: TweakCategory) -> Int {
         tweaks(in: category).filter { staged[$0.id] != nil }.count
     }
+
+    // MARK: Search
+
+    struct SearchResults {
+        var tweaks: [Tweak] = []
+        /// Advanced tweaks that match and stay hidden until Settings shows them.
+        var hiddenAdvanced = 0
+        var targets: [CleanupTarget] = []
+        var apps: [RecommendedApp] = []
+
+        var isEmpty: Bool { tweaks.isEmpty && hiddenAdvanced == 0 && targets.isEmpty && apps.isEmpty }
+    }
+
+    var isSearching: Bool { !SearchQuery(search).isEmpty }
+
+    var searchResults: SearchResults {
+        let query = SearchQuery(search)
+        let found = engine.tweaks.filter(query.matches)
+        let visible = found.filter(isVisible)
+        return SearchResults(tweaks: visible, hiddenAdvanced: found.count - visible.count,
+                             targets: Catalog.cleanup.filter(query.matches), apps: Catalog.appsHere.filter(query.matches))
+    }
+
+    /// Puts the cursor in the search field.
+    func focusSearch() { searchRequests += 1 }
+
+    /// Opens a page, also when it is the selected one and the search covers it.
+    func show(_ page: SidebarItem) { sidebar = page }
 
     var stagedTweaks: [Tweak] { engine.tweaks.filter { staged[$0.id] != nil } }
 
@@ -303,6 +274,9 @@ final class AppModel {
         reverted = s.reverted
         macOSUpdated = s.macOSUpdated
         launchItems = i
+        if let damaged = engine.takeDamagedJournal() {
+            notice = String(localized: "The undo journal could not be read, so UnbloatMyMac no longer knows the values from before. The old journal was kept as \(damaged.lastPathComponent).")
+        }
         await reloadLog()
         // Drop staged changes that already match the Mac.
         staged = staged.filter { id, on in (statuses[id]?.isOn ?? false) != on }
@@ -348,8 +322,18 @@ final class AppModel {
         guard !isScanning else { return }
         isScanning = true
         let engine = engine
-        for target in Catalog.cleanup {
-            sizes[target.id] = await Task.detached { engine.measure(target) }.value
+        // A few at a time: small targets show at once instead of waiting behind a big one.
+        await withTaskGroup(of: (String, CleanupSize).self) { group in
+            var waiting = Catalog.cleanup.makeIterator()
+            func startNext() {
+                guard let target = waiting.next() else { return }
+                group.addTask { await Task.detached { (target.id, engine.measure(target)) }.value }
+            }
+            for _ in 0..<4 { startNext() }
+            for await (id, size) in group {
+                sizes[id] = size
+                startNext()
+            }
         }
         isScanning = false
     }
@@ -434,9 +418,7 @@ final class AppModel {
         isBusy = false
         sizes[target.id] = ReviewItem.size(of: found)
         if found.isEmpty && target.kind != .buildArtifacts {
-            notice = target.kind == .buildArtifacts
-                ? String(localized: "No build files found in Developer, Projects, Code, or src.")
-                : String(localized: "No installers found in Downloads or on the Desktop. Ones from the last day are left out, since you may still be using them.")
+            notice = String(localized: "No installers found in Downloads or on the Desktop. Ones from the last day are left out, since you may still be using them.")
         } else {
             filesToReview = ReviewFileList(target: target, items: found)
         }
@@ -665,7 +647,7 @@ final class AppModel {
     func installCommandLineTool() async {
         guard !Store.isOverridden, let binary = Bundle.main.executablePath else { return }
         let backend = engine.backend
-        let script = "mkdir -p /usr/local/bin && ln -sf '\(binary)' \(Self.commandLineToolPath)"
+        let script = "mkdir -p /usr/local/bin && ln -sf \(binary.shellQuoted) \(Self.commandLineToolPath)"
         do {
             try await Task.detached { try backend.run([script], admin: true) }.value
             notice = String(localized: "Installed. Try “unbloatmymac list” in Terminal.")

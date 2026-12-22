@@ -282,7 +282,8 @@ func libraryStringsTranslated() throws {
     for a in Catalog.apps { all.append(a.detail) }
     for g in AppGroup.allCases { all += [g.title, g.summary] }
     for q in SetupQuestion.allCases { all += [q.title, q.detail] + q.options.flatMap { [$0.title, $0.detail] } }
-    all += ["Install Homebrew first.", "Could not change ~/.zshrc.", "Homebrew could not finish.",
+    all += ["The undo journal could not be saved, so nothing changed. Check the free space on your disk.",
+            "You canceled the password prompt, so nothing that needs it changed.", "Install Homebrew first.", "Could not change ~/.zshrc.", "Homebrew could not finish.",
             "This app is not in Homebrew. Download it from its website.", "Review leftovers one by one.",
             "Only leftovers in your Library folder can be moved to the Trash.", "Cleaned leftovers of %lld deleted apps", "%@ did not quit, so its caches stayed.", "Homebrew did not install this app. Move it to the Trash to remove it.",
             "Cleaned %lld Xcode device support versions", "%@ is protected, so it stayed where it was.", "Disk image", "Installer package", "Not downloaded from the web, so it may be a disk image you made. Look before you pick it.", "%@ makes it again on the next build.", "This project changed in the last week. Your next build would be slower.", "Some items changed since they were listed. Scan again, then review them.", "Library and hidden folders hold what apps and tools keep, not projects.", "macOS keeps its own files there, not projects.", "Cargo’s incremental cache. The next %@ build compiles your own crates once more.", "Builds made with --target %@. Cargo makes them again when you build for it.", "The %@ build. Cargo makes it again when you build it.", "Built in the last month. Building it again takes a while.", "Only folders in Xcode’s DeviceSupport folders can be moved to the Trash."]

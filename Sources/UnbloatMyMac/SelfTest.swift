@@ -62,6 +62,14 @@ extension SelfTest {
                 _ = await model.applyStaged()
             }
 
+            // The setting's name, so the check reads the same in English and French.
+            model.search = "NSAutomaticQuoteSubstitutionEnabled"
+            check("search finds a tweak from any page", model.isSearching && model.searchResults.tweaks.map(\.id) == ["typing.quotes"])
+            model.search = "gradle"
+            check("search finds Storage items", model.searchResults.targets.contains { $0.id == "devCaches" })
+            model.show(.storage)
+            check("opening a page closes the search", !model.isSearching && model.sidebar == .storage)
+
             if let preset = Catalog.presets.first(where: { $0.id == "windows" }) {
                 model.stage(preset)
                 let progress = model.presetProgress(preset)

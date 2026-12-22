@@ -132,6 +132,7 @@ public final class Engine: Sendable {
     private let journalURL: URL
     private let journal: Mutex<Journal>
     private let addedProjectFolders = Mutex<[String]>([])
+    private let damagedJournal = Mutex<URL?>(nil)
 
     /// Folders the person added for Project Build Files, on top of the usual ones.
     public var projectFolders: [String] {
@@ -154,18 +155,43 @@ public final class Engine: Sendable {
     private func load() {
         let decoder = JSONDecoder()
         decoder.dateDecodingStrategy = .iso8601
-        guard let data = try? Data(contentsOf: journalURL),
-              let saved = try? decoder.decode(Journal.self, from: data) else { return }
-        journal.withLock { $0 = saved }
+        guard let data = try? Data(contentsOf: journalURL) else { return }
+        do {
+            let saved = try decoder.decode(Journal.self, from: data)
+            journal.withLock { $0 = saved }
+        } catch {
+            setAsideDamagedJournal(error)
+        }
+    }
+
+    /// A journal that doesn't read holds the only record of the values from before. Move it next to the new
+    /// one instead of writing over it.
+    private func setAsideDamagedJournal(_ error: any Error) {
+        let stamp = Int(Date.now.timeIntervalSince1970)
+        let copy = journalURL.deletingPathExtension().appendingPathExtension("damaged-\(stamp).json")
+        guard (try? FileManager.default.moveItem(at: journalURL, to: copy)) != nil else { return }
+        damagedJournal.withLock { $0 = copy }
+        log?.add(.error, .app, "The undo journal could not be read and was set aside: \(error.localizedDescription)", detail: copy.path)
+    }
+
+    /// Where a damaged journal was set aside, told once.
+    public func takeDamagedJournal() -> URL? {
+        damagedJournal.withLock { url in
+            defer { url = nil }
+            return url
+        }
     }
 
     // MARK: Reading the Mac
 
     public func state() -> EngineState {
         load()
-        let known = backend.knownAgents()
-        let disabled = backend.disabledAgents()
-        let managed = backend.managedRestrictions()
+        // Each of these waits on another program, so they run side by side.
+        let backend = backend
+        let reads: [@Sendable () -> Set<String>] = [{ backend.knownAgents() }, { backend.disabledAgents() }, { backend.managedRestrictions() }]
+        let sets = reads.concurrentMap { $0() }
+        let (known, disabled, managed) = (sets[0], sets[1], sets[2])
+        let checks = passing(tweaks.flatMap(\.actions).compactMap { if case .command(let command) = $0 { command.check } else { nil } })
         var j = journal.withLock { $0 }
         // The person approved the profile: nothing is waiting any more.
         if let pending = j.pendingProfile, pending.isSubset(of: managed) {
@@ -176,7 +202,7 @@ public final class Engine: Sendable {
         var statuses: [String: TweakStatus] = [:]
         for tweak in tweaks {
             statuses[tweak.id] = status(of: tweak, known: known, disabled: disabled,
-                                        managed: managed, pending: j.pendingProfile ?? [])
+                                        managed: managed, pending: j.pendingProfile ?? [], checks: checks)
         }
         let reverted = tweaks.filter { tweak in
             j.applied.contains(tweak.id) && (statuses[tweak.id] == .off || statuses[tweak.id] == .partial)
@@ -187,8 +213,14 @@ public final class Engine: Sendable {
                            macOSUpdated: j.osBuild != nil && j.osBuild != build)
     }
 
-    func status(of tweak: Tweak, known: Set<String>, disabled: Set<String>,
-                managed: Set<String>, pending: Set<String>) -> TweakStatus {
+    /// The check commands that pass, run side by side.
+    private func passing(_ scripts: [String]) -> Set<String> {
+        let backend = backend
+        return Set(zip(scripts, scripts.concurrentMap { backend.check($0) }).filter(\.1).map(\.0))
+    }
+
+    private func status(of tweak: Tweak, known: Set<String>, disabled: Set<String>,
+                        managed: Set<String>, pending: Set<String>, checks: Set<String>) -> TweakStatus {
         let labels = tweak.agents
         if !labels.isEmpty, labels.allSatisfy({ !known.contains($0) && !disabled.contains($0) }) {
             return .unavailable(L("Not on this version of macOS"))
@@ -213,7 +245,7 @@ public final class Engine: Sendable {
                     done.append(false)
                 }
             case .command(let command):
-                done.append(backend.check(command.check))
+                done.append(checks.contains(command.check))
             case .file(let path, let contents):
                 done.append(backend.readFile(path) == contents)
             case .keyBindings(let bindings):
@@ -227,7 +259,26 @@ public final class Engine: Sendable {
 
     // MARK: Changing the Mac
 
+    /// Notes the value from before of everything the tweaks are about to change, unless the journal has it already.
+    private func remember(_ tweaks: [Tweak], in j: inout Journal, known: Set<String>, disabled: Set<String>) {
+        for action in tweaks.flatMap(\.actions) {
+            switch action {
+            case .pref(let key, _):
+                if j.prefs[key.id] == nil { j.prefs[key.id] = .init(value: backend.read(key)) }
+            case .agent(let label):
+                if j.agents[label] == nil, known.contains(label) || disabled.contains(label) { j.agents[label] = disabled.contains(label) }
+            case .file(let path, _):
+                if j.files[path] == nil { j.files[path] = .init(contents: backend.readFile(path)) }
+            case .keyBindings:
+                if j.keyBindingsOriginal == nil { j.keyBindingsOriginal = .init(contents: backend.readFile(Self.keyBindingsPath)) }
+            case .restriction, .command:
+                break
+            }
+        }
+    }
+
     /// Turns tweaks on (true) or off (false). Off restores what was there before.
+    /// The values from before are on disk before the first change, so a crash or a full disk never loses them.
     public func apply(_ changes: [String: Bool], restartApps: Bool = true) -> ApplyReport {
         load()
         var report = ApplyReport()
@@ -251,13 +302,25 @@ public final class Engine: Sendable {
             if report.failures[tweak.id] == nil { report.failures[tweak.id] = message }
         }
 
+        if !selected.isEmpty {
+            let before = j
+            remember(selected.filter { changes[$0.id] == true }, in: &j, known: known, disabled: disabledBefore)
+            let remembered = j
+            journal.withLock { $0 = remembered }
+            guard save() else {
+                journal.withLock { $0 = before }
+                for tweak in selected { fail(tweak, L("The undo journal could not be saved, so nothing changed. Check the free space on your disk.")) }
+                log?.add(.error, .tweaks, "Could not save the undo journal, so nothing changed", detail: journalURL.path)
+                return report
+            }
+        }
+
         for tweak in selected {
             let on = changes[tweak.id] ?? false
             for action in tweak.actions {
                 switch action {
                 case .pref(let key, let value):
                     if on {
-                        if j.prefs[key.id] == nil { j.prefs[key.id] = .init(value: backend.read(key)) }
                         if !backend.write(key, value) {
                             fail(tweak, Self.refused(key))
                             if Self.isProtected(key) { report.needsFullDiskAccess = true }
@@ -276,7 +339,6 @@ public final class Engine: Sendable {
                     let exists = known.contains(label) || disabledBefore.contains(label)
                     guard exists else { continue }
                     if on {
-                        if j.agents[label] == nil { j.agents[label] = disabledBefore.contains(label) }
                         if !backend.setAgent(label, disabled: true) { fail(tweak, String(format: L("macOS would not stop %@."), label)) }
                     } else {
                         if backend.setAgent(label, disabled: false) { j.agents[label] = nil } else {
@@ -291,7 +353,6 @@ public final class Engine: Sendable {
                     if command.admin { adminScripts.append((tweak, script)) } else { userScripts.append((tweak, script)) }
                 case .file(let path, let contents):
                     if on {
-                        if j.files[path] == nil { j.files[path] = .init(contents: backend.readFile(path)) }
                         if !backend.writeFile(path, contents) { fail(tweak, String(format: L("Could not write %@."), path)) }
                     } else {
                         let original = j.files[path]?.contents
@@ -357,7 +418,8 @@ public final class Engine: Sendable {
             let error = report.failures[tweak.id]
             if error == nil { report.changed += 1 }
             if on, error == nil { j.applied.insert(tweak.id) }
-            if !on { j.applied.remove(tweak.id) }
+            // An undo that failed (a canceled password prompt) stays on the list, so Undo Everything tries it again.
+            if !on, error == nil { j.applied.remove(tweak.id) }
             j.history.append(HistoryEntry(title: tweak.title, turnedOn: on, error: error))
             if let error {
                 log?.add(.error, .tweaks, "\(on ? "Could not apply" : "Could not undo") \(tweak.id)", detail: error)
@@ -386,7 +448,10 @@ public final class Engine: Sendable {
         log?.add(.info, .tweaks, "Undo Everything")
         let current = state()
         var changes: [String: Bool] = [:]
-        for tweak in tweaks where current.applied.contains(tweak.id) || (current.statuses[tweak.id]?.isOn == true && touched(tweak)) {
+        for tweak in tweaks {
+            // Changed, but not on the list: applying stopped halfway.
+            let status = current.statuses[tweak.id] ?? .off
+            guard current.applied.contains(tweak.id) || (status.isOn || status == .partial) && touched(tweak) else { continue }
             changes[tweak.id] = false
         }
         var report = apply(changes)
@@ -458,7 +523,7 @@ public final class Engine: Sendable {
             if message == nil {
                 if disabled { j.launchItems[item.id] = item } else { j.launchItems[item.id] = nil }
             }
-            j.history.append(HistoryEntry(title: item.label, turnedOn: disabled, error: message))
+            j.history.append(HistoryEntry(title: item.label, turnedOn: disabled, error: message, kind: .backgroundItem))
         }
         save()
         return message
@@ -472,7 +537,18 @@ public final class Engine: Sendable {
 
     /// Which security checks pass, by id.
     public func securityStatus() -> [String: Bool] {
-        Dictionary(uniqueKeysWithValues: Catalog.securityChecks.map { ($0.id, backend.check($0.check)) })
+        let passed = passing(Catalog.securityChecks.map(\.check))
+        return Dictionary(uniqueKeysWithValues: Catalog.securityChecks.map { ($0.id, passed.contains($0.check)) })
+    }
+
+    /// Runs one cleanup and notes it in History. Returns the error, if any.
+    private func clean(titled title: String, _ work: () throws -> Void) -> String? {
+        load()
+        var message: String?
+        do { try work() } catch { message = error.localizedDescription }
+        journal.withLock { $0.history.append(HistoryEntry(title: title, turnedOn: true, error: message, kind: .cleanup)) }
+        save()
+        return message
     }
 
     public func leftovers() -> [Leftover] { backend.leftovers() }
@@ -480,14 +556,8 @@ public final class Engine: Sendable {
     /// Moves the leftovers to the Trash and notes it in History. Returns the error, if any.
     public func trash(_ leftovers: [Leftover]) -> String? {
         guard !leftovers.isEmpty else { return nil }
-        load()
-        var message: String?
-        do { try backend.trash(leftovers) } catch { message = error.localizedDescription }
         let apps = Set(leftovers.map(\.bundleID)).count
-        journal.withLock { $0.history.append(HistoryEntry(title: String(format: L("Cleaned leftovers of %lld deleted apps"), apps),
-                                                          turnedOn: true, error: message)) }
-        save()
-        return message
+        return clean(titled: String(format: L("Cleaned leftovers of %lld deleted apps"), apps)) { try backend.trash(leftovers) }
     }
 
     public func deviceSupport() -> [DeviceSupportVersion] { backend.deviceSupport() }
@@ -497,41 +567,32 @@ public final class Engine: Sendable {
     /// Moves reviewed items to the Trash and notes it in History. Returns the error, if any.
     public func trash(_ items: [ReviewItem], from target: CleanupTarget) -> String? {
         guard !items.isEmpty else { return nil }
-        load()
-        var message: String?
-        do { try backend.trash(items, from: target, projectFolders: projectSearchRoots) } catch { message = error.localizedDescription }
-        journal.withLock { $0.history.append(HistoryEntry(title: String(format: L("Cleaned %@"), target.title), turnedOn: true, error: message)) }
-        save()
-        return message
+        return clean(titled: String(format: L("Cleaned %@"), target.title)) {
+            try backend.trash(items, from: target, projectFolders: projectSearchRoots)
+        }
     }
 
     /// Moves Xcode device support versions to the Trash and notes it in History. Returns the error, if any.
     public func trash(deviceSupport versions: [DeviceSupportVersion]) -> String? {
         guard !versions.isEmpty else { return nil }
-        load()
-        var message: String?
-        do { try backend.trash(deviceSupport: versions) } catch { message = error.localizedDescription }
-        journal.withLock { $0.history.append(HistoryEntry(title: String(format: L("Cleaned %lld Xcode device support versions"), versions.count),
-                                                          turnedOn: true, error: message)) }
-        save()
-        return message
+        return clean(titled: String(format: L("Cleaned %lld Xcode device support versions"), versions.count)) {
+            try backend.trash(deviceSupport: versions)
+        }
     }
 
     public func openApps(holding target: CleanupTarget) -> [OpenApp] { backend.openApps(holding: target) }
 
     /// Cleans a target. Apps in `quitting` are asked to quit first, so their caches can go too.
     public func clean(_ target: CleanupTarget, quitting apps: [OpenApp] = []) -> String? {
-        load()
-        var message: String?
-        let stillOpen = apps.isEmpty ? [] : backend.quit(apps)
-        do { try backend.clean(target) } catch { message = error.localizedDescription }
-        if !stillOpen.isEmpty {
-            let names = stillOpen.map(\.name).joined(separator: ", ")
-            message = [message, String(format: L("%@ did not quit, so its caches stayed."), names)].compactMap { $0 }.joined(separator: "\n")
+        clean(titled: String(format: L("Cleaned %@"), target.title)) {
+            let stillOpen = apps.isEmpty ? [] : backend.quit(apps)
+            var messages: [String] = []
+            do { try backend.clean(target) } catch { messages.append(error.localizedDescription) }
+            if !stillOpen.isEmpty {
+                messages.append(String(format: L("%@ did not quit, so its caches stayed."), stillOpen.map(\.name).joined(separator: ", ")))
+            }
+            if !messages.isEmpty { throw BackendError(messages.joined(separator: "\n")) }
         }
-        journal.withLock { $0.history.append(HistoryEntry(title: String(format: L("Cleaned %@"), target.title), turnedOn: true, error: message)) }
-        save()
-        return message
     }
 
     // MARK: Helpers
@@ -547,16 +608,18 @@ public final class Engine: Sendable {
         return String(format: L("macOS did not accept %@."), key.description)
     }
 
-    private func save() {
+    /// False when the journal could not be written.
+    @discardableResult
+    private func save() -> Bool {
         let data = journal.withLock { j in
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
             encoder.dateEncodingStrategy = .iso8601
             return try? encoder.encode(j)
         }
-        guard let data else { return }
+        guard let data else { return false }
         try? FileManager.default.createDirectory(at: journalURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: journalURL, options: .atomic)
+        return (try? data.write(to: journalURL, options: .atomic)) != nil
     }
 }
 

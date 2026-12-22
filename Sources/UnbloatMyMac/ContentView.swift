@@ -7,14 +7,17 @@ struct ContentView: View {
     @Environment(AppModel.self) private var model
     @Environment(\.openSettings) private var openSettings
     @Environment(\.openWindow) private var openWindow
+    @FocusState private var searchFocused: Bool
 
     var body: some View {
         @Bindable var model = model
         NavigationSplitView {
             sidebar
         } detail: {
-            page(model.sidebar ?? .overview)
-                .toolbar { toolbar }
+            Group {
+                if model.isSearching { SearchPage() } else { page(model.sidebar ?? .overview) }
+            }
+            .toolbar { toolbar }
         }
         .sheet(isPresented: $model.showReview) {
             ReviewSheet()
@@ -104,6 +107,9 @@ struct ContentView: View {
                 }
             }
         }
+        .searchable(text: $model.search, placement: .sidebar, prompt: Text("Search Tweaks and Apps"))
+        .searchFocused($searchFocused)
+        .onChange(of: model.searchRequests) { searchFocused = true }
         .navigationSplitViewColumnWidth(min: 200, ideal: 220)
     }
 

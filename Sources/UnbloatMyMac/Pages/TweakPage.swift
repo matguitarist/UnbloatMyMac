@@ -45,15 +45,7 @@ struct TweakPage: View {
                 }
             }
             if hidden > 0 {
-                Section {
-                    HStack {
-                        Label(hidden == 1 ? "1 advanced tweak stops a system service and is hidden." : "\(hidden) advanced tweaks stop system services and are hidden.",
-                              systemImage: "exclamationmark.shield")
-                            .foregroundStyle(.secondary)
-                        Spacer()
-                        Button("Show Advanced Tweaks") { model.showAdvanced = true }
-                    }
-                }
+                Section { HiddenAdvancedRow(count: hidden) }
             }
             if category == .intelligence {
                 Section {

@@ -24,7 +24,9 @@ Every tweak is optional, shown to you before it applies, and can be undone.
 
 **Recommended Apps** suggests free apps and tools and installs them with [Homebrew](https://brew.sh) in one click. To keep apps current the pick is [macCurrent](https://maccurrent.com), which checks App Store, Homebrew, Sparkle, and directly downloaded apps in one place; Updatest, Latest, Applite, topgrade, and mas are listed too. To free space the pick is [Mole](https://mole.fit), one command that cleans caches and leftovers, removes apps completely, and shows what fills the disk; AppCleaner, Pearcleaner, Peel, OnyX, GrandPerspective, OmniDiskSweeper, Czkawka, and dust are listed too. On Apple silicon the all-in-one pick is [Vorssaint](https://github.com/vorssaint/vorssaint-utils), one menu bar app that covers a window switcher, snapping, clipboard history, mouse settings, a system monitor, and an uninstaller. Single-purpose apps stay listed: AltTab, Rectangle, and Maccy for Windows habits; Oh My Posh, eza, zoxide, fzf, bat, ripgrep, and btop for the terminal; Stats, Ice, Keka, IINA, and MonitorControl; local AI that runs offline (Ollama, LM Studio, oMLX, Osaurus, Jan, AnythingLLM, Draw Things, ComfyUI, DiffusionBee, VoiceInk, MacWhisper, llama.cpp, MLX LM, whisper.cpp); and the LuLu firewall. Tools like Oh My Posh can add their line to `~/.zshrc`, inside a block UnbloatMyMac marks and removes again. Nothing installs until you click.
 
-**Command line:** `unbloatmymac list | status | apply | undo | preset | revert | export | import | apps | install | uninstall`. Install it from the app menu with **Install Command Line Tool…**. It shares the undo journal with the app.
+**Command line:** `unbloatmymac list | status | apply | undo | preset | revert | export | import | storage | clean | apps | install | uninstall`. Install it from the app menu with **Install Command Line Tool…**. It shares the undo journal with the app.
+
+**Search** (⌥⌘F) finds tweaks, Storage items, and recommended apps by what they do, or by the setting they change.
 
 **Export and Import Tweaks** in the File menu save the tweaks that are on to a file, so you can apply the same set on another Mac.
 

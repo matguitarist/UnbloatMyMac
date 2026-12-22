@@ -2,7 +2,7 @@ import Foundation
 import UnbloatMyMacKit
 
 /// The command line tool. The app binary runs it when the first argument is a command:
-///   unbloatmymac list [--json]
+///   unbloatmymac list [words] [--json]
 ///   unbloatmymac status [--json]
 ///   unbloatmymac apply <id>... [--yes] [--dry-run] [--json]
 ///   unbloatmymac undo <id>... [--yes] [--dry-run] [--json]
@@ -11,6 +11,8 @@ import UnbloatMyMacKit
 ///   unbloatmymac revert [--yes] [--json]          undo everything
 ///   unbloatmymac export <file>
 ///   unbloatmymac import <file> [--yes] [--dry-run] [--json]
+///   unbloatmymac storage [--json]                 what can be cleaned, with sizes
+///   unbloatmymac clean <id>... [--yes] [--dry-run] [--json]
 ///   unbloatmymac apps [--json]                    recommended apps and tools
 ///   unbloatmymac install <app>... | --recommended [--no-shell] [--yes] [--dry-run]
 ///   unbloatmymac uninstall <app>... [--yes]
@@ -19,7 +21,7 @@ import UnbloatMyMacKit
 enum CLI {
     static let commands: Set<String> = ["list", "status", "apply", "undo", "preset", "presets", "revert",
                                         "export", "import", "backup", "restore", "apps", "install", "uninstall",
-                                        "outdated", "update", "--login-check", "help", "--help", "-h", "--version"]
+                                        "outdated", "update", "storage", "clean", "--login-check", "help", "--help", "-h", "--version"]
 
     static func shouldRun(_ arguments: [String]) -> Bool {
         arguments.count > 1 && commands.contains(arguments[1])
@@ -60,6 +62,8 @@ enum CLI {
         switch arguments[1] {
         case "list": return list(engine, options)
         case "status": return status(engine, options)
+        case "storage": return storage(engine, options)
+        case "clean": return clean(engine, options)
         case "presets": return presets(engine, options)
         case "apply", "undo":
             let on = arguments[1] == "apply"
@@ -132,17 +136,20 @@ enum CLI {
 
     private static func list(_ engine: Engine, _ options: Options) -> Int32 {
         let state = engine.state()
+        let query = SearchQuery(options.words.joined(separator: " "))
+        let tweaks = query.isEmpty ? engine.tweaks : engine.tweaks.filter(query.matches)
         if options.json {
-            let rows: [[String: Any]] = engine.tweaks.map { tweak in
+            let rows: [[String: Any]] = tweaks.map { tweak in
                 ["id": tweak.id, "title": tweak.title, "category": tweak.category.rawValue,
                  "status": name(state.statuses[tweak.id]), "risk": riskName(tweak.risk),
                  "needsAdmin": tweak.needsAdmin, "usesProfile": tweak.usesProfile, "detail": tweak.detail]
             }
             return printJSON(["tweaks": rows])
         }
-        for category in TweakCategory.allCases {
+        if tweaks.isEmpty { print("No tweak matches.") }
+        for category in TweakCategory.allCases where tweaks.contains(where: { $0.category == category }) {
             print("\n\(category.title)")
-            for tweak in engine.tweaks where tweak.category == category {
+            for tweak in tweaks where tweak.category == category {
                 let status = name(state.statuses[tweak.id])
                 let flags = [tweak.needsAdmin ? "password" : nil, tweak.usesProfile ? "profile" : nil,
                              tweak.risk == .advanced ? "advanced" : nil].compactMap { $0 }
@@ -206,6 +213,69 @@ enum CLI {
             if report.needsLogout { print("Log out and back in to finish.") }
         }
         return report.failures.isEmpty ? 0 : 1
+    }
+
+    private static func storage(_ engine: Engine, _ options: Options) -> Int32 {
+        let rows = Catalog.cleanup.map { ($0, engine.measure($0)) }
+        if options.json {
+            return printJSON(["targets": rows.map { target, size -> [String: Any] in
+                ["id": target.id, "title": target.title, "group": target.group.rawValue, "items": size.items,
+                 "bytes": size.bytes.map { $0 as Any } ?? NSNull(), "kept": size.kept, "cleanable": isCleanable(target)]
+            }])
+        }
+        for group in CleanupTarget.Group.allCases {
+            print("\n\(group.title)")
+            for (target, size) in rows where target.group == group {
+                let note = isCleanable(target) ? "" : target.isReviewed ? "  (review in the app)" : "  (System Settings)"
+                print("  \(pad(sizeText(size), 11)) \(pad(target.id, 18)) \(target.title)\(note)")
+            }
+        }
+        return 0
+    }
+
+    /// Cleans whole targets. The ones reviewed item by item, or left to macOS, stay in the app.
+    private static func clean(_ engine: Engine, _ options: Options) -> Int32 {
+        guard !options.words.isEmpty else { return usage("clean needs one or more ids. See: unbloatmymac storage") }
+        let unknown = options.words.filter { id in !Catalog.cleanup.contains { $0.id == id } }
+        guard unknown.isEmpty else { return usage("Unknown storage id: \(unknown.joined(separator: ", ")). See: unbloatmymac storage") }
+        let named = Catalog.cleanup.filter { options.words.contains($0.id) }
+        let refused = named.filter { !isCleanable($0) }.map(\.id)
+        guard refused.isEmpty else { return usage("Open UnbloatMyMac > Storage for: \(refused.joined(separator: ", "))") }
+        let todo = named.map { ($0, engine.measure($0)) }.filter { !$0.1.isEmpty }
+        guard !todo.isEmpty else {
+            if options.json { return printJSON(["cleaned": [String](), "failures": [String: String]()]) }
+            print("Nothing to clean.")
+            return 0
+        }
+        if options.dryRun || !options.json {
+            for (target, size) in todo {
+                let deletes = if case .command = target.kind { "  (deleted at once)" } else { "" }
+                print("  clean  \(pad(target.id, 18)) \(pad(sizeText(size), 11)) \(target.title)\(deletes)")
+                let open = engine.openApps(holding: target).map(\.name)
+                if !open.isEmpty { print("         Files of open apps stay: \(open.joined(separator: ", "))") }
+            }
+            if todo.contains(where: { if case .command(_, _, let admin) = $0.0.kind { admin } else { false } }) { print("  macOS asks for your password.") }
+        }
+        if options.dryRun { return 0 }
+        guard confirm("Clean \(todo.map(\.0.id).joined(separator: ", "))", options) else { return 3 }
+        var cleaned: [String] = []
+        var failures: [String: String] = [:]
+        for (target, _) in todo {
+            if let error = engine.clean(target) { failures[target.id] = error } else { cleaned.append(target.id) }
+        }
+        if options.json {
+            _ = printJSON(["cleaned": cleaned, "failures": failures])
+        } else {
+            print("\(cleaned.count) cleaned. Files are in the Trash until you empty it.")
+            for (id, message) in failures.sorted(by: { $0.key < $1.key }) { print("  failed \(id): \(message)") }
+        }
+        return failures.isEmpty ? 0 : 1
+    }
+
+    private static func isCleanable(_ target: CleanupTarget) -> Bool { !target.isReviewed && target.settingsPane == nil }
+
+    private static func sizeText(_ size: CleanupSize) -> String {
+        size.isEmpty ? "-" : size.bytes?.bytesText ?? "\(size.items) items"
     }
 
     private static func apps(_ installer: AppInstaller, _ options: Options) -> Int32 {
@@ -392,7 +462,7 @@ enum CLI {
     static let help = """
     unbloatmymac: turn macOS tweaks on and off from the command line.
 
-      list [--json]                 every tweak with its id and status
+      list [words] [--json]         every tweak with its id and status, or the ones that match
       status [--json]               what is applied, waiting, or put back by macOS
       apply <id>...                 apply tweaks
       undo <id>...                  undo tweaks, restoring the values from before
@@ -403,6 +473,8 @@ enum CLI {
       import <file>                 apply the tweaks saved in a file
       backup <file>                 save the app's settings and the applied tweaks to a file
       restore <file>                set the settings and apply the tweaks from a backup
+      storage [--json]              what can be cleaned, with its id and size
+      clean <id>...                 move caches and the like to the Trash; files of open apps stay
       apps [--json]                 recommended apps and tools, and what is installed
       install <app>...              install with Homebrew (--recommended for the starred ones,
                                     --no-shell to leave ~/.zshrc alone)

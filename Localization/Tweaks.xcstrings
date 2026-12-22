@@ -4172,6 +4172,16 @@
         }
       }
     },
+    "The undo journal could not be saved, so nothing changed. Check the free space on your disk.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le journal d’annulation n’a pas pu être enregistré, donc rien n’a changé. Vérifiez l’espace libre sur votre disque."
+          }
+        }
+      }
+    },
     "The window title shows the full folder path.": {
       "localizations": {
         "fr": {

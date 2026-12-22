@@ -459,18 +459,24 @@ public struct CleanupSize: Hashable, Sendable {
 }
 
 public struct HistoryEntry: Codable, Identifiable, Hashable, Sendable {
+    /// What changed, so History says "Stopped" for a background item instead of "Applied".
+    public enum Kind: String, Codable, Sendable { case tweak, backgroundItem, cleanup }
+
     public var id: UUID
     public var date: Date
     public var title: String
     public var turnedOn: Bool
     public var error: String?
+    /// Nil in journals from before 0.4.0, where every entry reads as a tweak.
+    public var kind: Kind?
 
-    public init(id: UUID = UUID(), date: Date = .now, title: String, turnedOn: Bool, error: String? = nil) {
+    public init(id: UUID = UUID(), date: Date = .now, title: String, turnedOn: Bool, error: String? = nil, kind: Kind = .tweak) {
         self.id = id
         self.date = date
         self.title = title
         self.turnedOn = turnedOn
         self.error = error
+        self.kind = kind
     }
 }
 

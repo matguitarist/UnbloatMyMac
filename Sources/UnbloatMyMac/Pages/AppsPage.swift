@@ -84,7 +84,7 @@ struct AppsPage: View {
     }
 }
 
-private struct AppRow: View {
+struct AppRow: View {
     @Environment(AppModel.self) private var model
     let app: RecommendedApp
 

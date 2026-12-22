@@ -1727,7 +1727,7 @@
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Terminé"
+            "value": "Fait"
           }
         }
       }
@@ -4848,6 +4848,86 @@
           "stringUnit": {
             "state": "translated",
             "value": "Toutes les versions"
+          }
+        }
+      }
+    },
+    "Search Tweaks and Apps": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Rechercher réglages et apps"
+          }
+        }
+      }
+    },
+    "Search": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Recherche"
+          }
+        }
+      }
+    },
+    "Show in Storage": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher dans Stockage"
+          }
+        }
+      }
+    },
+    "Stopped %@": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ arrêté"
+          }
+        }
+      }
+    },
+    "Allowed %@ again": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ autorisé de nouveau"
+          }
+        }
+      }
+    },
+    "The undo journal could not be read, so UnbloatMyMac no longer knows the values from before. The old journal was kept as %@.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Le journal d’annulation est illisible : UnbloatMyMac ne connaît plus les valeurs d’avant. L’ancien journal a été conservé sous le nom %@."
+          }
+        }
+      }
+    },
+    "Type in the search field above the sidebar (⌥⌘F) to find tweaks, Storage items, and recommended apps by what they do. Switches work right in the results. Names like **com.apple.gamed** or **show-recents** find the tweak that changes them.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tapez dans le champ de recherche en haut de la barre latérale (⌥⌘F) pour trouver des réglages, des éléments de Stockage et des apps recommandées d’après ce qu’ils font. Les interrupteurs fonctionnent directement dans les résultats. Un nom comme **com.apple.gamed** ou **show-recents** trouve le réglage qui le modifie."
+          }
+        }
+      }
+    },
+    "**unbloatmymac storage** and **clean**: what can be cleaned with its size, and moving it to the Trash.": {
+      "localizations": {
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "**unbloatmymac storage** et **clean** : ce qui peut être nettoyé, avec sa taille, et sa mise à la corbeille."
           }
         }
       }

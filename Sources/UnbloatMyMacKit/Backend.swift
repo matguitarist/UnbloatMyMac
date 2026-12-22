@@ -85,6 +85,7 @@ public final class MockBackend: SystemBackend {
         var restarted: Set<Restart> = []
         var adminPrompts = 0
         var refuse: Set<String> = []
+        var cancelsPrompt = false
         var build = "27C52"
     }
 
@@ -213,6 +214,11 @@ public final class MockBackend: SystemBackend {
     // Test hooks.
     public var restarted: Set<Restart> { state.withLock { $0.restarted } }
     public var adminPrompts: Int { state.withLock { $0.adminPrompts } }
+    /// Pretend the person clicks Cancel in every password prompt.
+    public var cancelsPrompt: Bool {
+        get { state.withLock { $0.cancelsPrompt } }
+        set { state.withLock { $0.cancelsPrompt = newValue } }
+    }
     public var pendingProfile: Set<String>? { state.withLock { $0.pendingProfile } }
     /// What System Settings does when the person approves the profile.
     public func approveProfile() {
@@ -262,8 +268,9 @@ public final class MockBackend: SystemBackend {
     /// A command's check passes after its apply ran. The catalog's commands
     /// are matched by their apply and revert text.
     public func run(_ scripts: [String], admin: Bool) throws {
-        state.withLock { s in
+        try state.withLock { s in
             if admin { s.adminPrompts += 1 }
+            if admin, s.cancelsPrompt { throw BackendError(L("You canceled the password prompt, so nothing that needs it changed.")) }
             for script in scripts {
                 for case .command(let command) in Catalog.tweaks.flatMap(\.actions) {
                     if command.apply == script { s.passed.insert(command.check) }

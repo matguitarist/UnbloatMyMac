@@ -8,7 +8,7 @@ import UnbloatMyMacKit
 /// writes <page>-light.png and <page>-dark.png for every sidebar page, and
 /// settings-<tab>-light.png and settings-<tab>-dark.png for every Settings tab, then quits.
 /// Each PNG gets a <page>-<mode>-layout.json with the grid probes (tools/check-layout.swift).
-/// APP_SNAPSHOT_PAGES=all,starred limits the pages. Add "settings" to include Settings, "help" for the Help window, "install" for the Install Recommended sheet, "setup" for Set Up for Me, "devicesupport" for Xcode Device Support, "installers" and "buildfiles" for their review sheets, "leftovers" for the Review Leftovers sheet.
+/// APP_SNAPSHOT_PAGES=all,starred limits the pages. Add "settings" to include Settings, "search" for the search page, "help" for the Help window, "install" for the Install Recommended sheet, "setup" for Set Up for Me, "devicesupport" for Xcode Device Support, "installers" and "buildfiles" for their review sheets, "leftovers" for the Review Leftovers sheet.
 /// Add APP_ACCENT=<id> to see the pages in another accent.
 /// Add APP_SNAPSHOT_MIN=1 to shrink the main window to its smallest size first.
 enum Snapshot {
@@ -25,6 +25,8 @@ enum Snapshot {
                 model.sidebar = .overview
                 await run.shoot("review", window: { sheet() }, show: { model.showReview = true }, hide: { model.showReview = false })
             }
+            // The field keeps the text color of the look it was filled in, so the new look settles first.
+            await run.shoot("search", show: { model.sidebar = .overview; await run.pause(); model.search = "siri" }, hide: { model.search = "" })
             await run.shoot("apps-progress", when: "progress", show: {
                 model.sidebar = .apps
                 model.showProgressForSnapshot(AppProgress(kind: .install, done: 2, total: 8, current: "Mole"))

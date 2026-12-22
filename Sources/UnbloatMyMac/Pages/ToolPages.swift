@@ -244,9 +244,9 @@ struct HistoryPage: View {
                                   : entry.turnedOn ? "checkmark.circle.fill" : "arrow.uturn.backward.circle.fill")
                             .foregroundStyle(entry.error != nil ? AnyShapeStyle(.orange) : entry.turnedOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
                             .imageScale(.large)
-                            .accessibilityLabel(entry.error != nil ? "Failed" : entry.turnedOn ? "Applied" : "Undone")
+                            .accessibilityLabel(entry.error != nil ? "Failed" : entry.turnedOn ? "Done" : "Undone")
                         VStack(alignment: .leading, spacing: 2) {
-                            entry.turnedOn ? Text("Applied \(entry.title)") : Text("Undid \(entry.title)")
+                            title(of: entry)
                             if let error = entry.error {
                                 Text(error).font(.caption).foregroundStyle(.secondary)
                             }
@@ -267,6 +267,17 @@ struct HistoryPage: View {
                     .disabled(model.applied.isEmpty && model.launchItemsDisabledByApp.isEmpty)
                     .help("Put back every setting UnbloatMyMac changed (Option-Command-Z)")
             }
+        }
+    }
+}
+
+extension HistoryPage {
+    /// "Applied Genmoji", "Stopped com.spotify.webhelper", or a cleanup's own words.
+    private func title(of entry: HistoryEntry) -> Text {
+        switch entry.kind ?? .tweak {
+        case .tweak: entry.turnedOn ? Text("Applied \(entry.title)") : Text("Undid \(entry.title)")
+        case .backgroundItem: entry.turnedOn ? Text("Stopped \(entry.title)") : Text("Allowed \(entry.title) again")
+        case .cleanup: Text(verbatim: entry.title)
         }
     }
 }

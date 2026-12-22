@@ -115,6 +115,9 @@ struct HelpView: View {
             HelpSection("What a tweak changes") {
                 HelpText("Click **ⓘ** next to a tweak's name to see the exact commands it runs, such as **defaults write**, and how undo puts each one back. **Copy Commands** copies them.")
             }
+            HelpSection("Search") {
+                HelpText("Type in the search field above the sidebar (⌥⌘F) to find tweaks, Storage items, and recommended apps by what they do. Switches work right in the results. Names like **com.apple.gamed** or **show-recents** find the tweak that changes them.")
+            }
             HelpSection("Presets") {
                 HelpText("**Recommended**, **Maximum Privacy**, **Performance Boost**, and **Windows Mode** stage a set of tweaks at once. They only stage what is not applied yet, and you still review before anything changes. Find them on the **Overview** and in **Changes > Add Preset**.")
             }
@@ -188,6 +191,7 @@ struct HelpView: View {
                 "**unbloatmymac list** and **status**: every tweak and whether it is on.",
                 "**unbloatmymac apply** or **undo** followed by tweak ids, or **preset recommended**.",
                 "**unbloatmymac revert**: undo everything.",
+                "**unbloatmymac storage** and **clean**: what can be cleaned with its size, and moving it to the Trash.",
                 "**unbloatmymac export** and **import**: tweak files, like the File menu.",
                 "**unbloatmymac backup** and **restore**: the app's settings and the tweaks that are on, like File > Back Up Settings.",
                 "**unbloatmymac apps**, **install**, and **uninstall**: recommended apps.",
@@ -233,6 +237,7 @@ struct HelpView: View {
                 ("⌘Return", "Review Changes"),
                 ("⌥⌘Delete", "Discard Changes"),
                 ("⌥⌘1 – ⌥⌘4", "Add a preset"),
+                ("⌥⌘F", "Search Tweaks and Apps"),
                 ("⌘R", "Refresh"),
                 ("⌥⌘I", "Install Recommended Apps…"),
                 ("⌥⌘U", "Check for App Updates"),

@@ -45,6 +45,10 @@ struct UnbloatMyMacApp: App {
                     Button("Install Command Line Tool…") { Task { await model.installCommandLineTool() } }
                 }
             }
+            CommandGroup(after: .textEditing) {
+                Button("Search Tweaks and Apps") { model.focusSearch() }
+                    .keyboardShortcut("f", modifiers: [.command, .option])
+            }
             CommandGroup(replacing: .importExport) {
                 Button("Export Tweaks…") { model.exportWithPanel() }
                     .keyboardShortcut("e", modifiers: [.command, .shift])
@@ -186,6 +190,9 @@ enum Store {
         if isOverridden {
             return Engine(backend: MockBackend(seeded: TestRun.isSeeded()), journalURL: url, log: log)
         }
-        return Engine(backend: MacBackend(supportFolder: folder), journalURL: url, log: log)
+        let engine = Engine(backend: MacBackend(supportFolder: folder), journalURL: url, log: log)
+        // The command line tool measures the folders added in the app too.
+        engine.projectFolders = UserDefaults.standard.stringArray(forKey: "projectFolders") ?? []
+        return engine
     }
 }

@@ -20,7 +20,7 @@ enum PreferenceStore {
         if Store.isOverridden {
             guard let data = try? Data(contentsOf: fileURL),
                   let saved = try? JSONDecoder().decode(AppPreferences.self, from: data) else {
-                return AppPreferences(showAdvanced: false, restartApps: true, accent: ThemeStore.defaultID, language: "system")
+                return AppPreferences(showAdvanced: false, restartApps: true, accent: ThemeStore.shared.defaultID, language: "system")
             }
             return saved
         }
@@ -29,7 +29,7 @@ enum PreferenceStore {
         return AppPreferences(
             showAdvanced: defaults.bool(forKey: showAdvancedKey),
             restartApps: defaults.object(forKey: restartAppsKey) as? Bool ?? true,
-            accent: defaults.string(forKey: accentKey) ?? ThemeStore.defaultID,
+            accent: defaults.string(forKey: accentKey) ?? ThemeStore.shared.defaultID,
             language: (domain[languageKey] as? [String])?.first ?? "system",
             checksForUpdates: defaults.object(forKey: updatesKey) as? Bool)
     }
